@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>经典吃豆人小游戏</title>
+    <style>
+        body {
+            background-color: #222;
+            color: white;
+            text-align: center;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 {
+            margin-top: 0;
+        }
+        #game-container {
+            display: inline-block;
+            margin-top: 10px;
+        }
+        canvas {
+            background-color: black;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.1);
+            border: 4px solid #1919A6;
+            border-radius: 10px;
+            display: block;
+        }
+        #score-board {
+            font-size: 24px;
+            font-weight: bold;
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            width: 570px; /* 同 canvas 宽度 */
+            margin: 0 auto 15px auto;
+        }
+        .controls {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #ccc;
+        }
+        button {
+            margin-top: 20px;
+            padding: 10px 25px;
+            font-size: 16px;
+            cursor: pointer;
+            background: #ffcc00;
+            color: #333;
+            border: none;
+            border-radius: 5px;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background: #ffaa00;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>🟡 网页版吃豆人</h1>
+    
+    <div id="score-board">
+        <span>分数: <span id="score" style="color: yellow;">0</span></span>
+        <span>控制: 方向键 或 W/A/S/D</span>
+    </div>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <div>
+        <button onclick="location.reload()">重新开始</button>
+    </div>
+
+    <div class="controls">
+        提示：吃完所有豆子即可通关，小心不要碰到幽灵！地图中间的左右两侧通道互通哦。
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+
+        const tileSize = 30; // 每个格子的大小 (像素)
+        
+        // 地图数组: 1 = 墙壁, 0 = 豆子, 2 = 空地
+        const level = [[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],[1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1],[1,0,1,1,0,1,1,1,0,1,0,1,1,1,0,1,1,0,1],[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],[1,0,1,1,0,1,0,1,1,1,1,1,0,1,0,1,1,0,1],[1,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,0,1],[1,1,1,1,0,1,1,1,2,1,2,1,1,1,0,1,1,1,1],[2,2,2,1,0,1,2,2,2,2,2,2,2,1,0,1,2,2,2],[1,1,1,1,0,1,2,1,1,2,1,1,2,1,0,1,1,1,1],[2,2,2,2,0,2,2,1,2,2,2,1,2,2,0,2,2,2,2],[1,1,1,1,0,1,2,1,1,1,1,1,2,1,0,1,1,1,1],[2,2,2,1,0,1,2,2,2,2,2,2,2,1,0,1,2,2,2],[1,1,1,1,0,1,2,1,1,1,1,1,2,1,0,1,1,1,1],[1,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,1],[1,0,1,1,0,1,1,1,0,1,0,1,1,1,0,1,1,0,1],[1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1],[1,1,0,1,0,1,0,1,1,1,1,1,0,1,0,1,0,1,1],[1,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,0,1],[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+
+        canvas.width = level[0].length * tileSize;
+        canvas.height = level.length * tileSize;
+
+        let score = 0;
+        let totalPellets = 0;
+        let gameOver = false;
+        let gameWon = false;
+
+        // 初始化时计算所有的豆子数量
+        for (let r = 0; r < level.length; r++) {
+            for (let c = 0; c < level[r].length; c++) {
+                if (level[r][c] === 0) totalPellets++;
+            }
+        }
+
+        // 基础实体类 (供吃豆人和幽灵共用)
+        class Entity {
+            constructor(x, y, speed) {
+                this.gridX = x;
+                this.gridY = y;
+                this.pixelX = x * tileSize;
+                this.pixelY = y * tileSize;
+                this.dir = {x: 0, y: 0};
+                this.nextDir = {x: 0, y: 0};
+                this.speed = speed;
+            }
+
+            // 判断是否完美对齐在格子中心，以便决定转向
+            atIntersection() {
+                return this.pixelX % tileSize === 0 && this.pixelY % tileSize === 0;
+            }
+
+            // 处理边缘通道穿越
+            wrap() {
+                if (this.pixelX < 0) this.pixelX = canvas.width - this.speed;
+                if (this.pixelX >= canvas.width) this.pixelX = 0;
+            }
+        }
+
+        // 玩家 (吃豆人) 类
+        class Pacman extends Entity {
+            constructor(x, y) {
+                super(x, y, 2); // 移动速度设为2
+                this.angle = 0;
+                this.mouthDir = 1;
+                this.rotation = 0;
+            }
+
+            update() {
+                if (this.atIntersection()) {
+                    this.gridX = this.pixelX / tileSize;
+                    this.gridY = this.pixelY / tileSize;
+
+                    // 吃豆子判定
+                    if (level[this.gridY][this.gridX] === 0) {
+                        level[this.gridY][this.gridX] = 2; // 变成空地
+                        score += 10;
+                        totalPellets--;
+                        scoreElement.innerText = score;
+                        if (totalPellets === 0) gameWon = true;
+                    }
+
+                    // 检查预设的下一个方向是否可行
+                    if (this.nextDir.x !== 0 || this.nextDir.y !== 0) {
+                        let nx = this.gridX + this.nextDir.x;
+                        let ny = this.gridY + this.nextDir.y;
+                        
+                        // 穿越边界逻辑修正
+                        if (nx < 0) nx = level[0].length - 1;
+                        if (nx >= level[0].length) nx = 0;
+                        
+                        if (level[ny][nx] !== 1) {
+                            this.dir = {x: this.nextDir.x, y: this.nextDir.y}; // 转向
+                        }
+                    }
+
+                    // 检查当前方向前方是否是墙壁
+                    let aheadX = this.gridX + this.dir.x;
+                    let aheadY = this.gridY + this.dir.y;
+                    
+                    if (aheadX < 0) aheadX = level[0].length - 1;
+                    if (aheadX >= level[0].length) aheadX = 0;
+                    
+                    if (level[aheadY][aheadX] === 1) {
+                        this.dir = {x: 0, y: 0}; // 撞墙停止
+                    }
+                }
+
+                // 更新像素位置
+                this.pixelX += this.dir.x * this.speed;
+                this.pixelY += this.dir.y * this.speed;
+                this.wrap();
+            }
+
+            draw() {
+                // 嘴巴动画处理
+                this.angle += 0.05 * this.mouthDir;
+                if (this.angle > 0.4 || this.angle < 0) this.mouthDir *= -1;
+
+                // 旋转动画处理
+                if (this.dir.x === 1) this.rotation = 0;
+                else if (this.dir.x === -1) this.rotation = Math.PI;
+                else if (this.dir.y === 1) this.rotation = Math.PI / 2;
+                else if (this.dir.y === -1) this.rotation = -Math.PI / 2;
+
+                ctx.save();
+                ctx.translate(this.pixelX + tileSize / 2, this.pixelY + tileSize / 2);
+                ctx.rotate(this.rotation);
+                ctx.beginPath();
+                // 画黄色的吃豆人身体
+                ctx.arc(0, 0, tileSize / 2 - 4, this.angle, 2 * Math.PI - this.angle);
+                ctx.lineTo(0, 0);
+                ctx.fillStyle = 'yellow';
+                ctx.fill();
+                ctx.closePath();
+                ctx.restore();
+            }
+        }
+
+        // 幽灵 (敌人) 类
+        class Ghost extends Entity {
+            constructor(x, y, color) {
+                super(x, y, 1.5); // 幽灵速度稍慢
+                this.color = color;
+                this.dir = {x: 0, y: -1}; // 初始向上走出鬼屋
+            }
+
+            update() {
+                if (this.atIntersection()) {
+                    this.gridX = this.pixelX / tileSize;
+                    this.gridY = this.pixelY / tileSize;
+
+                    const possibleDirs = [];
+                    const directions =[{x:1, y:0}, {x:-1, y:0}, {x:0, y:1}, {x:0, y:-1}];
+
+                    for (let d of directions) {
+                        // 尽量不走回头路
+                        if (d.x === -this.dir.x && d.y === -this.dir.y && (this.dir.x !== 0 || this.dir.y !== 0)) continue;
+                        
+                        let nx = this.gridX + d.x;
+                        let ny = this.gridY + d.y;
+                        
+                        if (nx < 0) nx = level[0].length - 1;
+                        if (nx >= level[0].length) nx = 0;
+                        
+                        if (level[ny][nx] !== 1) {
+                            possibleDirs.push(d);
+                        }
+                    }
+
+                    // 随机选取一个可行方向，如果没有则只好掉头
+                    if (possibleDirs.length > 0) {
+                        this.dir = possibleDirs[Math.floor(Math.random() * possibleDirs.length)];
+                    } else {
+                        this.dir = {x: -this.dir.x, y: -this.dir.y};
+                    }
+                }
+
+                this.pixelX += this.dir.x * this.speed;
+                this.pixelY += this.dir.y * this.speed;
+                this.wrap();
+            }
+
+            draw() {
+                let cx = this.pixelX + tileSize / 2;
+                let cy = this.pixelY + tileSize / 2;
+                let radius = tileSize / 2 - 4;
+
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius, Math.PI, 0); // 幽灵圆头
+                // 幽灵裙摆
+                ctx.lineTo(cx + radius, cy + radius);
+                ctx.lineTo(cx + radius/3, cy + radius - 4);
+                ctx.lineTo(cx - radius/3, cy + radius);
+                ctx.lineTo(cx - radius, cy + radius - 4);
+                ctx.fill();
+                
+                // 画眼睛 (眼白)
+                ctx.fillStyle = "white";
+                ctx.beginPath();
+                ctx.arc(cx - 4, cy - 2, 4, 0, Math.PI * 2);
+                ctx.arc(cx + 4, cy - 2, 4, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // 画眼球
+                ctx.fillStyle = "blue";
+                ctx.beginPath();
+                // 眼球随移动方向偏移
+                let eyeOffsetX = this.dir.x * 1.5;
+                let eyeOffsetY = this.dir.y * 1.5;
+                ctx.arc(cx - 4 + eyeOffsetX, cy - 2 + eyeOffsetY, 2, 0, Math.PI * 2);
+                ctx.arc(cx + 4 + eyeOffsetX, cy - 2 + eyeOffsetY, 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // 绘制迷宫地图
+        function drawMap() {
+            ctx.fillStyle = 'black';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let r = 0; r < level.length; r++) {
+                for (let c = 0; c < level[r].length; c++) {
+                    if (level[r][c] === 1) {
+                        // 绘制蓝色墙壁
+                        ctx.fillStyle = '#1919A6';
+                        ctx.fillRect(c * tileSize, r * tileSize, tileSize, tileSize);
+                        // 绘制内边框让墙壁更立体
+                        ctx.strokeStyle = '#2424FF';
+                        ctx.strokeRect(c * tileSize + 3, r * tileSize + 3, tileSize - 6, tileSize - 6);
+                    } else if (level[r][c] === 0) {
+                        // 绘制豆子
+                        ctx.fillStyle = '#FFB8AE';
+                        ctx.beginPath();
+                        ctx.arc(c * tileSize + tileSize / 2, r * tileSize + tileSize / 2, 3, 0, 2 * Math.PI);
+                        ctx.fill();
+                    }
+                }
+            }
+        }
+
+        // 碰撞检测：玩家是否碰到幽灵
+        function checkCollisions() {
+            for (let g of ghosts) {
+                let dx = pacman.pixelX - g.pixelX;
+                let dy = pacman.pixelY - g.pixelY;
+                let dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < tileSize - 8) { // 当中心距离很近时判定相撞
+                    gameOver = true;
+                }
+            }
+        }
+
+        // 实例化玩家与幽灵
+        const pacman = new Pacman(9, 13); // 在下方中心出生
+        const ghosts =[
+            new Ghost(9, 9, 'red'),      // Blinky
+            new Ghost(8, 9, 'pink'),     // Pinky
+            new Ghost(10, 9, 'cyan'),    // Inky
+            new Ghost(9, 8, 'orange')    // Clyde
+        ];
+
+        // 游戏主循环
+        function gameLoop() {
+            if (gameOver) {
+                // 绘制游戏结束遮罩
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = 'red';
+                ctx.font = 'bold 40px "Segoe UI"';
+                ctx.textAlign = 'center';
+                ctx.fillText('游戏结束!', canvas.width / 2, canvas.height / 2);
+                return;
+            }
+
+            if (gameWon) {
+                // 绘制通关遮罩
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#00FF00';
+                ctx.font = 'bold 40px "Segoe UI"';
+                ctx.textAlign = 'center';
+                ctx.fillText('恭喜你，通关了!', canvas.width / 2, canvas.height / 2);
+                return;
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            drawMap();
+            
+            pacman.update();
+            pacman.draw();
+            
+            for (let g of ghosts) {
+                g.update();
+                g.draw();
+            }
+
+            checkCollisions();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 监听键盘输入 (支持方向键与 WASD)
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') pacman.nextDir = {x: 0, y: -1};
+            if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') pacman.nextDir = {x: 0, y: 1};
+            if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') pacman.nextDir = {x: -1, y: 0};
+            if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') pacman.nextDir = {x: 1, y: 0};
+            
+            // 阻止方向键引起浏览器滚动
+            if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight", " "].indexOf(e.key) > -1) {
+                e.preventDefault();
+            }
+        });
+
+        // 启动游戏
+        requestAnimationFrame(gameLoop);
+
+    </script>
+</body>
+</html>
